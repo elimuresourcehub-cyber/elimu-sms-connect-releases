@@ -1,1 +1,41 @@
 
+ELIMU SMS CONNECT — Official Android Releases
+
+Welcome to the official release repository for ELIMU SMS CONNECT.
+
+This repository distributes official, digitally signed Android APK releases only.
+
+Security and authenticity
+
+Every official APK must be signed using the trusted ELIMU SMS CONNECT release certificate.
+
+Trusted SHA-256 certificate fingerprint:
+
+A6:38:7B:9A:36:44:4F:55:E7:24:54:65:1A:17:43:49:8B:25:47:E6:D6:59:7D:F7:6C:52:73:95:04:E3:80:06
+
+The Android updater verifies the signing certificate before allowing an update to proceed.
+
+Installation
+
+1. Download the APK from an official release in this repository.
+2. Allow Android to verify the installation source if prompted.
+3. Review and confirm the installation on your device.
+
+Updates are never installed silently.
+
+Release policy
+
+This repository is strictly for official APK releases and release notes.
+
+The following must never be published here:
+
+- Application source code.
+- Signing keystores or passwords.
+- GitHub access tokens or other secrets.
+- Private project files or user information.
+
+Important
+
+Never install an APK that fails certificate verification.
+
+Only trust releases published by ELIMU RESOURCE HUB.
