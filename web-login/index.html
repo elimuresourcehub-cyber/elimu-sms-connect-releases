@@ -20,6 +20,15 @@
     <label for="password">Password</label>
     <input id="password" type="password" autocomplete="current-password" required minlength="8" maxlength="256" placeholder="Your account password">
     <button id="submit" type="submit">Sign in securely</button>
+    <button id="forgot-password" class="link-button" type="button">Forgot password? Email me a reset link</button>
+  </form>
+  <form id="reset-form" style="display:none">
+    <label for="new-password">New password</label>
+    <input id="new-password" type="password" autocomplete="new-password" required minlength="10" maxlength="256" placeholder="At least 10 characters">
+    <label for="confirm-password">Confirm new password</label>
+    <input id="confirm-password" type="password" autocomplete="new-password" required minlength="10" maxlength="256" placeholder="Enter the new password again">
+    <button id="save-password" type="submit">Save new password</button>
+    <button id="back-to-login" class="link-button" type="button">Back to sign in</button>
   </form>
   <p id="status" role="status" aria-live="polite">Use your existing approved ELIMU administrator account. New registrations are disabled.</p>
   <section id="panel" aria-live="polite">
