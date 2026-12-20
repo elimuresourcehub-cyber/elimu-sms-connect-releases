@@ -6,6 +6,7 @@ import android.content.*
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Bundle
+import android.os.Build
 import android.provider.ContactsContract
 import android.telephony.SmsManager
 import android.telephony.SubscriptionInfo
@@ -110,7 +111,12 @@ class MainActivity : AppCompatActivity() {
             val delivered = Intent(this, SmsResultReceiver::class.java).setAction(SmsResultReceiver.ACTION_DELIVERED).putExtra("record_id", id).putExtra("recipient", to)
             val sentPi = PendingIntent.getBroadcast(this, id.hashCode(), sent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
             val deliveredPi = PendingIntent.getBroadcast(this, id.hashCode() xor 0x55aa, delivered, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-            val sms = getSystemService(SmsManager::class.java).createForSubscriptionId(selectedSubscriptionId!!)
+            val sms = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                getSystemService(SmsManager::class.java).createForSubscriptionId(selectedSubscriptionId!!)
+            } else {
+                @Suppress("DEPRECATION")
+                SmsManager.getSmsManagerForSubscriptionId(selectedSubscriptionId!!)
+            }
             val parts = sms.divideMessage(body)
             val sentParts = ArrayList<PendingIntent>().apply { repeat(parts.size) { add(sentPi) } }
             val deliveredParts = ArrayList<PendingIntent>().apply { repeat(parts.size) { add(deliveredPi) } }
