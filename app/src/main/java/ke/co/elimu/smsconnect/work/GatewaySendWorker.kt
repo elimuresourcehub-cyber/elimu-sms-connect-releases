@@ -3,6 +3,7 @@ import android.content.Context
 import androidx.work.*
 import ke.co.elimu.smsconnect.data.SmsDatabase
 import ke.co.elimu.smsconnect.gateway.InternetGateway
+import ke.co.elimu.smsconnect.gateway.GatewayConfig
 import ke.co.elimu.smsconnect.security.BodyCipher
 import java.io.IOException
 /** Network worker only. SMS sends are not blindly retried because carrier outcomes can be uncertain. */
@@ -13,17 +14,16 @@ class GatewaySendWorker(context:Context,params:WorkerParameters):CoroutineWorker
   val record=dao.byId(id)?:return Result.failure()
   if(record.channel!=CHANNEL_INTERNET)return Result.failure()
   if(record.status=="SENT_TO_GATEWAY"||record.status=="DELIVERED")return Result.success()
-  val prefs=applicationContext.getSharedPreferences(PREFS,Context.MODE_PRIVATE)
-  val endpoint=prefs.getString("endpoint",null);val token=prefs.getString("token",null)
-  if(endpoint.isNullOrBlank()||token.isNullOrBlank()){
-   dao.setStatus(id,"WAITING_FOR_GATEWAY_CONFIG",System.currentTimeMillis(),"Gateway configuration missing.")
+  val config=try { GatewayConfig.read(applicationContext) } catch (e: Exception) { null }
+  if(config==null){
+   dao.setStatus(id,"WAITING_FOR_GATEWAY_CONFIG",System.currentTimeMillis(),"Gateway configuration missing or unavailable.")
    return Result.failure()
   }
   dao.incrementAttempt(id,System.currentTimeMillis())
   dao.setStatus(id,"GATEWAY_SENDING",System.currentTimeMillis(),null)
   return try{
    val body=BodyCipher.decrypt(record.encryptedBody,record.bodyIv)
-   val response=InternetGateway(endpoint,token).send(id,record.recipient,body)
+   val response=InternetGateway(config.endpoint,config.token).send(id,record.recipient,body)
    when{
     response.accepted->{dao.setStatus(id,"SENT_TO_GATEWAY",System.currentTimeMillis(),null);Result.success()}
     response.statusCode==408||response.statusCode==429||response.statusCode>=500->{
@@ -36,5 +36,5 @@ class GatewaySendWorker(context:Context,params:WorkerParameters):CoroutineWorker
    dao.setStatus(id,"GATEWAY_FAILED",System.currentTimeMillis(),e.message?:"Gateway error.");Result.failure()
   }
  }
- companion object{const val KEY_RECORD_ID="record_id";const val CHANNEL_INTERNET="INTERNET";const val PREFS="elimu_gateway_config"}
+ companion object{const val KEY_RECORD_ID="record_id";const val CHANNEL_INTERNET="INTERNET"}
 }
