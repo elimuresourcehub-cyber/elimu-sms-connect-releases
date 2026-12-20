@@ -17,7 +17,7 @@ class IncomingSmsReceiver : BroadcastReceiver() {
 }
 
 object PaymentSmsParser {
-    private val transactionId = Regex("\\b[A-Z0-9]{8,12}\\b", RegexOption.IGNORE_CASE)
+    private val transactionId = Regex("\\b(?=[A-Z0-9]{8,12}\\b)(?=[A-Z0-9]*[A-Z])(?=[A-Z0-9]*[0-9])[A-Z0-9]{8,12}\\b", RegexOption.IGNORE_CASE)
     private val amount = Regex("\\b(?:KSH|KES)\\s*[0-9][0-9,]*(?:\\.[0-9]{2})?\\b", RegexOption.IGNORE_CASE)
     private val paymentLanguage = Regex("\\b(confirmed|received|paid)\\b", RegexOption.IGNORE_CASE)
     fun looksLikeMpesa(body: String): Boolean {
