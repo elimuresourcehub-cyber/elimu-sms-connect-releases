@@ -18,6 +18,6 @@ class InternetGateway(private val endpoint:String,private val bearerToken:String
   val req=Request.Builder().url(endpoint).header("Authorization","Bearer "+bearerToken)
    .header("Idempotency-Key",messageId)
    .post(json.toRequestBody("application/json; charset=utf-8".toMediaType())).build()
-  client.newCall(req).execute().use{res->Result(res.isSuccessful,res.code,res.body?.string().orEmpty().take(2000))}
+  return client.newCall(req).execute().use { res -> Result(res.isSuccessful,res.code,res.body?.string().orEmpty().take(2000)) }
  }
 }
