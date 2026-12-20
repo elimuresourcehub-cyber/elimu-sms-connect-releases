@@ -134,7 +134,7 @@ class MainActivity : AppCompatActivity() {
        else { @Suppress("DEPRECATION") SmsManager.getSmsManagerForSubscriptionId(selectedSubscriptionId!!) }
       val parts=sms.divideMessage(body)
       val sent=ArrayList<PendingIntent>();val delivered=ArrayList<PendingIntent>()
-      withContext(Dispatchers.IO){SmsDatabase.get(this@MainActivity).records().update(SmsDatabase.get(this@MainActivity).records().byId(id)!!.copy(partCount=parts.size,sentPartsJson=JSONArray().apply{repeat(parts.size){put(JSONObject.NULL)}}.toString(),deliveredPartsJson=JSONArray().apply{repeat(parts.size){put(JSONObjectNull)}}.toString()))}
+      withContext(Dispatchers.IO){SmsDatabase.get(this@MainActivity).records().update(SmsDatabase.get(this@MainActivity).records().byId(id)!!.copy(partCount=parts.size,sentPartsJson=JSONArray().apply{repeat(parts.size){put(JSONObject.NULL)}}.toString(),deliveredPartsJson=JSONArray().apply{repeat(parts.size){put(JSONObject.NULL)}}.toString()))}
       parts.forEachIndexed{index,_->
        val si=Intent(this@MainActivity,SmsResultReceiver::class.java).setAction(SmsResultReceiver.ACTION_SENT).putExtra("record_id",id).putExtra("part_index",index).putExtra("part_count",parts.size)
        val di=Intent(this@MainActivity,SmsResultReceiver::class.java).setAction(SmsResultReceiver.ACTION_DELIVERED).putExtra("record_id",id).putExtra("part_index",index).putExtra("part_count",parts.size)
@@ -186,5 +186,5 @@ class SmsResultReceiver:BroadcastReceiver(){
    }finally{pending.finish()}
   }
  }
- companion object{const val ACTION_SENT="ke.co.elimu.smsconnect.SMS_SENT";const val ACTION_DELIVERED="ke.co.elimu.smsconnect.SMS_DELIVERED";private const val JSONObjectNull="null"}
+ companion object{const val ACTION_SENT="ke.co.elimu.smsconnect.SMS_SENT";const val ACTION_DELIVERED="ke.co.elimu.smsconnect.SMS_DELIVERED";}
 }
