@@ -2,6 +2,7 @@ package ke.co.elimu.smsconnect.data
 import android.content.Context
 import androidx.room.*
 import androidx.sqlite.db.SupportSQLiteDatabase
+import androidx.room.migration.Migration
 
 @Database(entities=[SmsRecord::class],version=2,exportSchema=false)
 abstract class SmsDatabase:RoomDatabase(){
