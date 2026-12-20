@@ -13,7 +13,7 @@ class GatewaySendWorker(context:Context,params:WorkerParameters):CoroutineWorker
   val dao=SmsDatabase.get(applicationContext).records()
   val record=dao.byId(id)?:return Result.failure()
   if(record.channel!=CHANNEL_INTERNET)return Result.failure()
-  if(record.status=="SENT_TO_GATEWAY"||record.status=="DELIVERED")return Result.success()
+  if(record.status=="QUEUED_REMOTE"||record.status=="DELIVERED")return Result.success()
   val config=try { GatewayConfig.read(applicationContext) } catch (e: Exception) { null }
   if(config==null){
    dao.setStatus(id,"WAITING_FOR_GATEWAY_CONFIG",System.currentTimeMillis(),"Gateway configuration missing or unavailable.")
@@ -25,7 +25,7 @@ class GatewaySendWorker(context:Context,params:WorkerParameters):CoroutineWorker
    val body=BodyCipher.decrypt(record.encryptedBody,record.bodyIv)
    val response=InternetGateway(config.endpoint,config.token).send(id,record.recipient,body)
    when{
-    response.accepted->{dao.setStatus(id,"SENT_TO_GATEWAY",System.currentTimeMillis(),null);Result.success()}
+    response.accepted->{dao.setStatus(id,"QUEUED_REMOTE",System.currentTimeMillis(),null);Result.success()}
     response.statusCode==408||response.statusCode==429||response.statusCode>=500->{
      dao.setStatus(id,"GATEWAY_RETRY_PENDING",System.currentTimeMillis(),"Temporary HTTP "+response.statusCode);Result.retry()}
     else->{dao.setStatus(id,"GATEWAY_REJECTED",System.currentTimeMillis(),"HTTP "+response.statusCode);Result.failure()}
