@@ -116,8 +116,6 @@ class MainActivity : AppCompatActivity() {
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.SEND_SMS) != PackageManager.PERMISSION_GRANTED) { requestMissingPermissions(); return }
         try {
             val id = java.util.UUID.randomUUID().toString()
-            val sent = Intent(this, SmsResultReceiver::class.java).setAction(SmsResultReceiver.ACTION_SENT).putExtra("record_id", id).putExtra("recipient", to)
-            val delivered = Intent(this, SmsResultReceiver::class.java).setAction(SmsResultReceiver.ACTION_DELIVERED).putExtra("record_id", id).putExtra("recipient", to)
             val sms = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 getSystemService(SmsManager::class.java).createForSubscriptionId(selectedSubscriptionId!!)
             } else {
