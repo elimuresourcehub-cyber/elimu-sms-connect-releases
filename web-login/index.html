@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <meta name="referrer" content="no-referrer">
+  <title>ELIMU SMS CONNECT — Admin Sign in</title>
+  <style>
+    :root{font-family:Inter,ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#101b3d;background:#f4f7ff;font-synthesis:none}
+    *{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;padding:24px}
+    main{width:min(100%,440px);background:#fff;border:1px solid #dbe4ff;border-radius:22px;padding:30px;box-shadow:0 18px 55px #10204a12}
+    .mark{width:48px;height:48px;border-radius:14px;background:#2455d6;color:white;display:grid;place-items:center;font-weight:800;letter-spacing:-1px}
+    h1{font-size:25px;margin:18px 0 6px;letter-spacing:-.6px}p{color:#53617e;line-height:1.55;margin:8px 0 20px}
+    label{display:block;font-size:13px;font-weight:700;margin:16px 0 7px}
+    input{width:100%;border:1px solid #cbd5e8;border-radius:11px;padding:13px 14px;font:inherit;color:#101b3d;background:#fff}
+    input:focus{outline:3px solid #2455d626;border-color:#2455d6}
+    button{width:100%;border:0;border-radius:11px;padding:14px 16px;background:#2455d6;color:#fff;font:inherit;font-weight:700;margin-top:20px;cursor:pointer}
+    button:disabled{opacity:.55;cursor:wait}.secondary{background:#eef2ff;color:#173b9d;margin-top:10px}
+    #status{min-height:24px;margin:14px 0 0;font-size:13px;color:#53617e;overflow-wrap:anywhere}
+    #panel{display:none;border-top:1px solid #e6ebf5;margin-top:22px;padding-top:18px}
+    .device{padding:12px 0;border-bottom:1px solid #edf0f6;font-size:13px}
+    .pill{display:inline-block;border-radius:99px;background:#e9f8ef;color:#176b3a;padding:4px 9px;font-size:12px;font-weight:700}
+    .small{font-size:12px;color:#6b7892;margin-top:20px}
+    a{color:#2455d6}
+  </style>
+</head>
+<body>
+<main>
+  <div class="mark" aria-hidden="true">E</div>
+  <h1>ELIMU SMS CONNECT</h1>
+  <p>Secure administrator sign in. Only the project owner and approved SMS administrators can open this portal.</p>
+  <form id="login-form">
+    <label for="email">Administrator email</label>
+    <input id="email" type="email" autocomplete="username" required maxlength="254" placeholder="name@example.com">
+    <label for="password">Password</label>
+    <input id="password" type="password" autocomplete="current-password" required minlength="8" maxlength="256" placeholder="Your account password">
+    <button id="submit" type="submit">Sign in securely</button>
+  </form>
+  <p id="status" role="status" aria-live="polite">Use your existing approved ELIMU administrator account. New registrations are disabled.</p>
+  <section id="panel" aria-live="polite">
+    <div class="pill">Administrator access verified</div>
+    <p id="identity"></p>
+    <h2 style="font-size:17px">Paired sender devices</h2>
+    <div id="devices"></div>
+    <button id="logout" class="secondary" type="button">Sign out</button>
+  </section>
+  <div class="small">ELIMU SMS CONNECT · Secure access · HTTPS only<br>Never share your password, access token, or provider credentials.</div>
+</main>
+<script type="module">
+  import { createClient } from "https://esm.sh/@supabase/supabase-js@2.120.1";
+
+  const SUPABASE_URL = "https://lrdpkvfkfbggpoivuujz.supabase.co";
+  const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_FEmnZnORmFdfx4ShHkQQXA_bufs1BDs";
+  const supabase = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
+    auth: { flowType: "pkce", autoRefreshToken: true, persistSession: true, detectSessionInUrl: true }
+  });
+
+  const form = document.querySelector("#login-form");
+  const email = document.querySelector("#email");
+  const password = document.querySelector("#password");
+  const submit = document.querySelector("#submit");
+  const status = document.querySelector("#status");
+  const panel = document.querySelector("#panel");
+  const identity = document.querySelector("#identity");
+  const devices = document.querySelector("#devices");
+  const logout = document.querySelector("#logout");
+
+  function say(message, isError=false) {
+    status.textContent = message;
+    status.style.color = isError ? "#a32121" : "#53617e";
+  }
+  function showSignedOut() {
+    panel.style.display = "none";
+    form.style.display = "block";
+    password.value = "";
+  }
+  async function verifyAdministrator(user) {
+    // This SECURITY DEFINER RPC checks auth.uid() against the server-side
+    // owner/approved-admin registry. Client metadata is never trusted.
+    const { data, error } = await supabase.rpc("sms_admin_list_devices");
+    if (error) throw new Error("This account is not an approved SMS administrator, or administrator verification is unavailable.");
+    form.style.display = "none";
+    panel.style.display = "block";
+    identity.textContent = "Signed in as " + (user.email || "approved administrator");
+    devices.replaceChildren();
+    const list = Array.isArray(data) ? data : [];
+    if (!list.length) {
+      const empty = document.createElement("p");
+      empty.textContent = "No sender devices are paired yet.";
+      devices.append(empty);
+    } else {
+      for (const item of list) {
+        const line = document.createElement("div");
+        line.className = "device";
+        const name = document.createElement("strong");
+        name.textContent = String(item.device_name || "Sender device");
+        const detail = document.createElement("div");
+        detail.textContent = [item.platform, item.carrier_label, item.status].filter(Boolean).map(String).join(" · ");
+        line.append(name, detail);
+        devices.append(line);
+      }
+    }
+    say("Administrator identity and role verified by the server.");
+  }
+
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    submit.disabled = true;
+    say("Checking your sign-in…");
+    try {
+      const { data, error } = await supabase.auth.signInWithPassword({
+        email: email.value.trim(),
+        password: password.value
+      });
+      if (error || !data.user) throw new Error("Sign in failed. Check your details or contact the ELIMU owner.");
+      await verifyAdministrator(data.user);
+    } catch (error) {
+      await supabase.auth.signOut().catch(() => {});
+      showSignedOut();
+      say(error instanceof Error ? error.message : "Sign in could not be completed.", true);
+    } finally {
+      submit.disabled = false;
+    }
+  });
+
+  logout.addEventListener("click", async () => {
+    await supabase.auth.signOut();
+    showSignedOut();
+    say("You have signed out.");
+  });
+
+  // Restore an existing session, then re-check authorization on every page load.
+  (async () => {
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session) return;
+      const { data: { user }, error } = await supabase.auth.getUser();
+      if (error || !user) throw new Error("Session expired. Please sign in again.");
+      await verifyAdministrator(user);
+    } catch (error) {
+      await supabase.auth.signOut().catch(() => {});
+      showSignedOut();
+      say(error instanceof Error ? error.message : "Please sign in again.", true);
+    }
+  })();
+</script>
+</body>
+</html>
