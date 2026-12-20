@@ -42,8 +42,18 @@ class MainActivity : AppCompatActivity() {
  private var selectedSubscriptionId:Int?=null
  private val contactPicker=registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.PickContact()){u->if(u!=null)loadContactNumber(u)}
 
- override fun onCreate(savedInstanceState:Bundle?){super.onCreate(savedInstanceState);buildUi();refreshSims();requestMissingPermissions();handleRecoveryIntent(intent)}
+ override fun onCreate(savedInstanceState:Bundle?){super.onCreate(savedInstanceState);buildUi();refreshSims();requestMissingPermissions();restoreExistingSession();handleRecoveryIntent(intent)}
  override fun onNewIntent(intent:Intent){super.onNewIntent(intent);setIntent(intent);handleRecoveryIntent(intent)}
+ private fun restoreExistingSession(){
+  val prefs=getSharedPreferences("elimu_session_display",MODE_PRIVATE)
+  val email=prefs.getString("signed_in_email",null)
+  if(email.isNullOrBlank())return
+  status.text="Checking saved administrator session…"
+  lifecycleScope.launch{val valid=withContext(Dispatchers.IO){AdminAuth.restore(this@MainActivity)}
+   if(valid)status.text="Signed in as $email. Owner/approved-administrator access verified."
+   else {prefs.edit().remove("signed_in_email").apply();status.text="Your administrator session expired or approval changed. Please sign in again."}
+  }
+ }
  private fun handleRecoveryIntent(intent:Intent?){
   val uri=intent?.data ?: return
   if(uri.scheme!="ke.co.elimu.smsconnect"||uri.host!="auth"||uri.path!="/recovery")return
@@ -54,7 +64,12 @@ class MainActivity : AppCompatActivity() {
    .setPositiveButton("Save password"){_,_->val next=input.text.toString()
     if(next.length<10){status.text="Use at least 10 characters. Request a new link if this one expires.";return@setPositiveButton}
     status.text="Updating password securely…"
-    lifecycleScope.launch{try{withContext(Dispatchers.IO){AdminAuth.updatePassword(token,next)};GatewayConfig.clear(this@MainActivity);status.text="Password changed. Sign in using your new password."}
+    lifecycleScope.launch{try{withContext(Dispatchers.IO){AdminAuth.updatePassword(token,next)};val prefs=getSharedPreferences("elimu_session_display",MODE_PRIVATE)
+      val resetEmail=prefs.getString("recovery_email",null) ?: prefs.getString("signed_in_email",null)
+      prefs.edit().remove("signed_in_email").remove("recovery_email").apply()
+      GatewayConfig.clear(this@MainActivity)
+      status.text=if(resetEmail.isNullOrBlank()) "Password changed successfully. Please sign in using your new password."
+       else "Password changed successfully for $resetEmail. Please sign in using your new password."}
      catch(e:Exception){status.text=e.message?: "Password update failed. Request a new reset email."}}
    }.setNegativeButton("Cancel",null).show()
   intent?.data=null
@@ -71,7 +86,7 @@ class MainActivity : AppCompatActivity() {
   root.addView(Button(this).apply{text="Choose contact";setOnClickListener{contactPicker.launch(null)}})
   message=EditText(this).apply{hint="Type your message";minLines=4};root.addView(message)
   root.addView(Button(this).apply{text="Administrator sign in";setOnClickListener{configureGateway()}})
-  root.addView(Button(this).apply{text="Sign out";setOnClickListener{GatewayConfig.clear(this@MainActivity);status.text="Signed out. Sending is disabled until an administrator signs in again."}})
+  root.addView(Button(this).apply{text="Sign out";setOnClickListener{GatewayConfig.clear(this@MainActivity);getSharedPreferences("elimu_session_display",MODE_PRIVATE).edit().remove("signed_in_email").apply();status.text="Signed out. Sending is disabled until an administrator signs in again."}})
   root.addView(Button(this).apply{text="Send";setOnClickListener{sendCampaign()}})
   root.addView(Button(this).apply{text="Refresh SIMs";setOnClickListener{refreshSims()}})
   root.addView(Button(this).apply{text="Recent message history";setOnClickListener{showHistory()}})
@@ -115,7 +130,8 @@ class MainActivity : AppCompatActivity() {
     val address=email.text.toString().trim()
     if(!android.util.Patterns.EMAIL_ADDRESS.matcher(address).matches()){status.text="Enter your registered administrator email first.";return@setNeutralButton}
     status.text="Requesting password-reset email…"
-    lifecycleScope.launch{try{withContext(Dispatchers.IO){AdminAuth.requestPasswordReset(address)};status.text="If the account exists, a reset link has been emailed. Open it on this Android phone to set a new password."}
+    lifecycleScope.launch{try{withContext(Dispatchers.IO){AdminAuth.requestPasswordReset(address)};getSharedPreferences("elimu_session_display",MODE_PRIVATE).edit().putString("recovery_email",address).apply()
+     status.text="If the account exists, a password-reset email has been sent to $address. Open it on this phone to set a new password."}
      catch(e:Exception){status.text=e.message?: "Password reset request failed."}}
    }.setPositiveButton("Sign in"){_,_->
     val user=email.text.toString().trim();val pass=password.text.toString()
@@ -124,8 +140,9 @@ class MainActivity : AppCompatActivity() {
      try{
       val session=withContext(Dispatchers.IO){AdminAuth.signIn(user,pass)}
       withContext(Dispatchers.IO){GatewayConfig.saveSession(this@MainActivity,GATEWAY_ENDPOINT,session.accessToken,session.refreshToken,session.expiresAtMillis)}
-      status.text="Signed in. Server confirmed owner/approved-administrator access."
-     }catch(e:Exception){GatewayConfig.clear(this@MainActivity);status.text=e.message?: "Administrator sign-in failed."}
+      getSharedPreferences("elimu_session_display",MODE_PRIVATE).edit().putString("signed_in_email",user).apply()
+      status.text="Signed in as $user. Owner/approved-administrator access verified."
+     }catch(e:Exception){GatewayConfig.clear(this@MainActivity);getSharedPreferences("elimu_session_display",MODE_PRIVATE).edit().remove("signed_in_email").apply();status.text=e.message?: "Administrator sign-in failed."}
     }
    }.setNegativeButton("Cancel",null).show()
  }
