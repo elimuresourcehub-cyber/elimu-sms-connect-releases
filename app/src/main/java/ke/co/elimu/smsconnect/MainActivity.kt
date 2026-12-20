@@ -1,66 +1,157 @@
 package ke.co.elimu.smsconnect
 
 import android.Manifest
+import android.app.PendingIntent
+import android.content.*
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Bundle
-import android.telephony.SubscriptionManager
+import android.provider.ContactsContract
 import android.telephony.SmsManager
+import android.telephony.SubscriptionInfo
+import android.telephony.SubscriptionManager
 import android.widget.*
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import org.json.JSONArray
+import org.json.JSONObject
 
 class MainActivity : AppCompatActivity() {
     private lateinit var status: TextView
     private lateinit var recipient: EditText
     private lateinit var message: EditText
-    private val permissions = arrayOf(Manifest.permission.SEND_SMS, Manifest.permission.RECEIVE_SMS, Manifest.permission.READ_SMS, Manifest.permission.READ_CONTACTS)
+    private lateinit var simSpinner: Spinner
+    private lateinit var confirmSim: CheckBox
+    private var subscriptions: List<SubscriptionInfo> = emptyList()
+    private var selectedSubscriptionId: Int? = null
+
+    private val contactPicker = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.PickContact()) { uri ->
+        if (uri != null) loadContactNumber(uri)
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(32, 32, 32, 32) }
-        root.addView(TextView(this).apply { text = "ELIMU SMS CONNECT"; textSize = 24f })
-        status = TextView(this).apply { text = "Sender line configured: +254707131010 (confirm SIM selection before sending)" }
-        root.addView(status)
-        recipient = EditText(this).apply { hint = "Recipient phone (+254...)" }; root.addView(recipient)
-        message = EditText(this).apply { hint = "Type your message"; minLines = 4 }; root.addView(message)
-        root.addView(Button(this).apply { text = "Send SMS"; setOnClickListener { sendSms() } })
-        root.addView(Button(this).apply { text = "Import contacts"; setOnClickListener { showContactPermissionStatus() } })
-        root.addView(TextView(this).apply { text = "Internet sync and verified M-Pesa replies require backend configuration. Payment notifications alone never trigger success replies." })
-        setContentView(ScrollView(this).apply { addView(root) })
+        buildUi()
+        refreshSims()
         requestMissingPermissions()
     }
 
+    private fun buildUi() {
+        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(32,32,32,32) }
+        root.addView(TextView(this).apply { text = "ELIMU SMS CONNECT"; textSize = 24f })
+        status = TextView(this).apply { text = "Designated sender line: +254707131010. Select and verify the correct SIM before sending." }
+        root.addView(status)
+        simSpinner = Spinner(this); root.addView(simSpinner)
+        confirmSim = CheckBox(this).apply { text = "I have physically confirmed this SIM is +254707131010" }; root.addView(confirmSim)
+        recipient = EditText(this).apply { hint = "Recipient phone (+254...)" }; root.addView(recipient)
+        root.addView(Button(this).apply { text = "Choose contact"; setOnClickListener { contactPicker.launch(null) } })
+        message = EditText(this).apply { hint = "Type your message"; minLines = 4 }; root.addView(message)
+        root.addView(Button(this).apply { text = "Send SMS"; setOnClickListener { sendSms() } })
+        root.addView(Button(this).apply { text = "Refresh SIMs"; setOnClickListener { refreshSims() } })
+        root.addView(TextView(this).apply { text = "Delivery history" })
+        root.addView(Button(this).apply { text = "View recent results"; setOnClickListener { showHistory() } })
+        root.addView(TextView(this).apply { text = "M-Pesa auto-replies remain disabled until the backend verifies the transaction and payer number. SMS notifications alone are not payment proof." })
+        setContentView(ScrollView(this).apply { addView(root) })
+    }
+
     private fun requestMissingPermissions() {
-        val missing = permissions.filter { ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED }
+        val required = arrayOf(Manifest.permission.SEND_SMS, Manifest.permission.RECEIVE_SMS, Manifest.permission.READ_CONTACTS)
+        val missing = required.filter { ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED }
         if (missing.isNotEmpty()) ActivityCompat.requestPermissions(this, missing.toTypedArray(), 100)
     }
 
-    private fun sendSms() {
-        val to = recipient.text.toString().trim()
-        val body = message.text.toString().trim()
-        if (!to.matches(Regex("^\\+?[1-9][0-9]{7,14}$")) || body.isBlank()) {
-            status.text = "Enter a valid international phone number and message."; return
-        }
+    private fun refreshSims() {
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.SEND_SMS) != PackageManager.PERMISSION_GRANTED) {
-            status.text = "SMS permission is required."; requestMissingPermissions(); return
+            status.text = "Grant SMS permission, then refresh SIMs."; return
         }
         try {
-            val manager = getSystemService(SubscriptionManager::class.java)
-            val active = manager.activeSubscriptionInfoList.orEmpty()
-            if (active.isEmpty()) { status.text = "No active SIM detected."; return }
-            // Use the first active subscription until the user selects a SIM in the full settings screen.
-            val sms = getSystemService(SmsManager::class.java).createForSubscriptionId(active.first().subscriptionId)
-            val parts = sms.divideMessage(body)
-            sms.sendMultipartTextMessage(to, null, parts, null, null)
-            status.text = "SMS submitted to Android telephony service. Carrier delivery confirmation is not yet available."
-        } catch (e: Exception) {
-            status.text = "SMS failed: ${e.message ?: "unknown error"}"
+            val sm = getSystemService(SubscriptionManager::class.java)
+            subscriptions = sm.activeSubscriptionInfoList.orEmpty()
+            simSpinner.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item,
+                subscriptions.map { info -> "SIM slot ${info.simSlotIndex + 1} — ${info.carrierName} (line identity must be checked manually)" })
+            selectedSubscriptionId = subscriptions.firstOrNull()?.subscriptionId
+            simSpinner.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
+                override fun onNothingSelected(parent: android.widget.AdapterView<*>?) { selectedSubscriptionId = null; confirmSim.isChecked = false }
+                override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: android.view.View?, position: Int, id: Long) {
+                    selectedSubscriptionId = subscriptions.getOrNull(position)?.subscriptionId
+                    confirmSim.isChecked = false
+                }
+            }
+            status.text = if (subscriptions.isEmpty()) "No active SIM detected." else "Found ${subscriptions.size} active SIM(s). Select the designated line and physically confirm it."
+        } catch (e: SecurityException) { status.text = "SIM information permission unavailable: ${e.message}" }
+    }
+
+    private fun loadContactNumber(uri: Uri) {
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
+            status.text = "Contacts permission is required."; return
+        }
+        contentResolver.query(uri, arrayOf(ContactsContract.Contacts._ID), null, null, null)?.use { c ->
+            if (!c.moveToFirst()) return
+            val id = c.getString(0)
+            contentResolver.query(ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+                arrayOf(ContactsContract.CommonDataKinds.Phone.NUMBER),
+                "${ContactsContract.CommonDataKinds.Phone.CONTACT_ID}=?", arrayOf(id), null)?.use { phones ->
+                if (phones.moveToFirst()) recipient.setText(phones.getString(0))
+                else status.text = "No phone number is saved for this contact."
+            }
         }
     }
 
-    private fun showContactPermissionStatus() {
-        status.text = if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED)
-            "Contacts permission granted. Contact picker implementation is next." else "Contacts permission not granted."
+    private fun sendSms() {
+        val to = recipient.text.toString().trim().replace(" ", "").replace("-", "")
+        val body = message.text.toString().trim()
+        if (!to.matches(Regex("^\\+?[1-9][0-9]{7,14}$")) || body.isBlank()) { status.text = "Enter a valid international number and message."; return }
+        if (selectedSubscriptionId == null || !confirmSim.isChecked) { status.text = "Select the correct SIM and confirm it is +254707131010 before sending."; return }
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.SEND_SMS) != PackageManager.PERMISSION_GRANTED) { requestMissingPermissions(); return }
+        try {
+            val id = java.util.UUID.randomUUID().toString()
+            val sent = Intent(this, SmsResultReceiver::class.java).setAction(SmsResultReceiver.ACTION_SENT).putExtra("record_id", id).putExtra("recipient", to)
+            val delivered = Intent(this, SmsResultReceiver::class.java).setAction(SmsResultReceiver.ACTION_DELIVERED).putExtra("record_id", id).putExtra("recipient", to)
+            val sentPi = PendingIntent.getBroadcast(this, id.hashCode(), sent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+            val deliveredPi = PendingIntent.getBroadcast(this, id.hashCode() xor 0x55aa, delivered, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+            val sms = getSystemService(SmsManager::class.java).createForSubscriptionId(selectedSubscriptionId!!)
+            val parts = sms.divideMessage(body)
+            val sentParts = ArrayList<PendingIntent>().apply { repeat(parts.size) { add(sentPi) } }
+            val deliveredParts = ArrayList<PendingIntent>().apply { repeat(parts.size) { add(deliveredPi) } }
+            SmsHistory.add(this, id, to, "SUBMITTED", "Submitted to Android telephony service")
+            sms.sendMultipartTextMessage(to, null, parts, sentParts, deliveredParts)
+            status.text = "SMS submitted. Waiting for Android/carrier status; submission is not proof of delivery."
+        } catch (e: Exception) { status.text = "SMS submission failed: ${e.message ?: "unknown error"}" }
     }
+
+    private fun showHistory() {
+        val records = SmsHistory.read(this)
+        val lines = (0 until records.length()).map { i -> records.getJSONObject(i).let { "${it.optString("recipient")} — ${it.optString("status")} — ${it.optString("detail")}" } }
+        AlertDialog.Builder(this).setTitle("Recent SMS results").setMessage(if (lines.isEmpty()) "No messages yet." else lines.takeLast(30).reversed().joinToString("\n"))
+            .setPositiveButton("Close", null).show()
+    }
+}
+
+object SmsHistory {
+    private const val KEY = "records"
+    fun read(c: Context) = JSONArray(c.getSharedPreferences("sms_history", Context.MODE_PRIVATE).getString(KEY, "[]"))
+    fun add(c: Context, id: String, to: String, status: String, detail: String) {
+        val a = read(c); a.put(JSONObject().put("id", id).put("recipient", to).put("status", status).put("detail", detail).put("at", System.currentTimeMillis()))
+        while (a.length() > 200) a.remove(0)
+        c.getSharedPreferences("sms_history", Context.MODE_PRIVATE).edit().putString(KEY, a.toString()).apply()
+    }
+    fun update(c: Context, id: String, status: String, detail: String) {
+        val a = read(c)
+        for (i in 0 until a.length()) { val o = a.getJSONObject(i); if (o.optString("id") == id) { o.put("status", status); o.put("detail", detail) } }
+        c.getSharedPreferences("sms_history", Context.MODE_PRIVATE).edit().putString(KEY, a.toString()).apply()
+    }
+}
+
+class SmsResultReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        val id = intent.getStringExtra("record_id") ?: return
+        val status = when (intent.action) {
+            ACTION_SENT -> if (resultCode == android.app.Activity.RESULT_OK) "SENT_TO_NETWORK" else "SEND_FAILED"
+            ACTION_DELIVERED -> if (resultCode == android.app.Activity.RESULT_OK) "DELIVERED" else "DELIVERY_UNCONFIRMED"
+            else -> return
+        }
+        SmsHistory.update(context, id, status, "Android result code: $resultCode")
+    }
+    companion object { const val ACTION_SENT = "ke.co.elimu.smsconnect.SMS_SENT"; const val ACTION_DELIVERED = "ke.co.elimu.smsconnect.SMS_DELIVERED" }
 }
