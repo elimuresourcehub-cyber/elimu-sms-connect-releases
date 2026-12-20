@@ -64,8 +64,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun refreshSims() {
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.SEND_SMS) != PackageManager.PERMISSION_GRANTED) {
-            status.text = "Grant SMS permission, then refresh SIMs."; return
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_PHONE_STATE) != PackageManager.PERMISSION_GRANTED) {
+            status.text = "Grant phone-state permission, then refresh SIMs."; return
         }
         try {
             val sm = getSystemService(SubscriptionManager::class.java)
@@ -82,6 +82,14 @@ class MainActivity : AppCompatActivity() {
             }
             status.text = if (subscriptions.isEmpty()) "No active SIM detected." else "Found ${subscriptions.size} active SIM(s). Select the designated line and physically confirm it."
         } catch (e: SecurityException) { status.text = "SIM information permission unavailable: ${e.message}" }
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == 100) {
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_PHONE_STATE) == PackageManager.PERMISSION_GRANTED) refreshSims()
+            else status.text = "Phone-state permission is needed to list active SIMs. Grant it in Android Settings."
+        }
     }
 
     private fun loadContactNumber(uri: Uri) {
@@ -110,8 +118,6 @@ class MainActivity : AppCompatActivity() {
             val id = java.util.UUID.randomUUID().toString()
             val sent = Intent(this, SmsResultReceiver::class.java).setAction(SmsResultReceiver.ACTION_SENT).putExtra("record_id", id).putExtra("recipient", to)
             val delivered = Intent(this, SmsResultReceiver::class.java).setAction(SmsResultReceiver.ACTION_DELIVERED).putExtra("record_id", id).putExtra("recipient", to)
-            val sentPi = PendingIntent.getBroadcast(this, id.hashCode(), sent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-            val deliveredPi = PendingIntent.getBroadcast(this, id.hashCode() xor 0x55aa, delivered, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
             val sms = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 getSystemService(SmsManager::class.java).createForSubscriptionId(selectedSubscriptionId!!)
             } else {
@@ -119,8 +125,18 @@ class MainActivity : AppCompatActivity() {
                 SmsManager.getSmsManagerForSubscriptionId(selectedSubscriptionId!!)
             }
             val parts = sms.divideMessage(body)
-            val sentParts = ArrayList<PendingIntent>().apply { repeat(parts.size) { add(sentPi) } }
-            val deliveredParts = ArrayList<PendingIntent>().apply { repeat(parts.size) { add(deliveredPi) } }
+            val sentParts = ArrayList<PendingIntent>()
+            val deliveredParts = ArrayList<PendingIntent>()
+            parts.forEachIndexed { index, _ ->
+                val sentIntent = Intent(this, SmsResultReceiver::class.java).setAction(SmsResultReceiver.ACTION_SENT)
+                    .putExtra("record_id", id).putExtra("part_index", index).putExtra("part_count", parts.size)
+                val deliveredIntent = Intent(this, SmsResultReceiver::class.java).setAction(SmsResultReceiver.ACTION_DELIVERED)
+                    .putExtra("record_id", id).putExtra("part_index", index).putExtra("part_count", parts.size)
+                sentParts.add(PendingIntent.getBroadcast(this, id.hashCode() * 31 + index, sentIntent,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
+                deliveredParts.add(PendingIntent.getBroadcast(this, id.hashCode() * 31 + index + 100000, deliveredIntent,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
+            }
             SmsHistory.add(this, id, to, "SUBMITTED", "Submitted to Android telephony service")
             sms.sendMultipartTextMessage(to, null, parts, sentParts, deliveredParts)
             status.text = "SMS submitted. Waiting for Android/carrier status; submission is not proof of delivery."
