@@ -1,0 +1,9 @@
+<resources>
+    <string name="app_name">ELIMU SMS CONNECT</string>
+    <string name="designated_sender">+254707131010</string>
+    <string name="sim_confirmation">I have physically confirmed this SIM is +254707131010</string>
+    <string name="send_sms">Send SMS</string>
+    <string name="choose_contact">Choose contact</string>
+    <string name="refresh_sims">Refresh SIMs</string>
+    <string name="recent_results">View recent results</string>
+</resources>
