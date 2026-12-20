@@ -28,6 +28,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
+import org.json.JSONObject
 import java.util.UUID
 
 class MainActivity : AppCompatActivity() {
@@ -132,7 +133,7 @@ class MainActivity : AppCompatActivity() {
        else { @Suppress("DEPRECATION") SmsManager.getSmsManagerForSubscriptionId(selectedSubscriptionId!!) }
       val parts=sms.divideMessage(body)
       val sent=ArrayList<PendingIntent>();val delivered=ArrayList<PendingIntent>()
-      withContext(Dispatchers.IO){SmsDatabase.get(this@MainActivity).records().update(SmsDatabase.get(this@MainActivity).records().byId(id)!!.copy(partCount=parts.size,sentPartsJson=JSONArray().apply{repeat(parts.size){put(JSONObjectNull)}}.toString(),deliveredPartsJson=JSONArray().apply{repeat(parts.size){put(JSONObjectNull)}}.toString()))}
+      withContext(Dispatchers.IO){SmsDatabase.get(this@MainActivity).records().update(SmsDatabase.get(this@MainActivity).records().byId(id)!!.copy(partCount=parts.size,sentPartsJson=JSONArray().apply{repeat(parts.size){put(JSONObject.NULL)}}.toString(),deliveredPartsJson=JSONArray().apply{repeat(parts.size){put(JSONObjectNull)}}.toString()))}
       parts.forEachIndexed{index,_->
        val si=Intent(this@MainActivity,SmsResultReceiver::class.java).setAction(SmsResultReceiver.ACTION_SENT).putExtra("record_id",id).putExtra("part_index",index).putExtra("part_count",parts.size)
        val di=Intent(this@MainActivity,SmsResultReceiver::class.java).setAction(SmsResultReceiver.ACTION_DELIVERED).putExtra("record_id",id).putExtra("part_index",index).putExtra("part_count",parts.size)
@@ -156,7 +157,7 @@ class MainActivity : AppCompatActivity() {
     .setPositiveButton("Close",null).show()
   }
  }
- companion object{private const val JSONObjectNull="null";private const val GATEWAY_ENDPOINT="https://lrdpkvfkfbggpoivuujz.supabase.co/functions/v1/elimu-internet-sms-gateway"}
+ companion object{;private const val GATEWAY_ENDPOINT="https://lrdpkvfkfbggpoivuujz.supabase.co/functions/v1/elimu-internet-sms-gateway"}
 }
 
 class SmsResultReceiver:BroadcastReceiver(){
@@ -171,7 +172,7 @@ class SmsResultReceiver:BroadcastReceiver(){
     val dao=SmsDatabase.get(context).records();val record=dao.byId(id)?:return@launch
     if(record.partCount!=count)return@launch
     val values=JSONArray(if(delivery)record.deliveredPartsJson else record.sentPartsJson)
-    while(values.length()<count)values.put(JSONObjectNull)
+    while(values.length()<count)values.put(JSONObject.NULL)
     values.put(index,resultCode==android.app.Activity.RESULT_OK)
     val successes=(0 until count).count{values.opt(it)==true}
     val failures=(0 until count).count{values.opt(it)==false}
