@@ -13,6 +13,9 @@ data class SmsRecord(
     val status: String,
     val createdAt: Long,
     val updatedAt: Long,
+    val partCount: Int = 1,
+    val sentPartsJson: String = "[]",
+    val deliveredPartsJson: String = "[]",
     val attemptCount: Int = 0,
     val lastError: String? = null
 )
