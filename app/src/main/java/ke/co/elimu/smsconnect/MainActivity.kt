@@ -46,7 +46,7 @@ class MainActivity : AppCompatActivity() {
         root.addView(status)
         simSpinner = Spinner(this); root.addView(simSpinner)
         confirmSim = CheckBox(this).apply { text = "I have physically confirmed this SIM is +254707131010" }; root.addView(confirmSim)
-        recipient = EditText(this).apply { hint = "Recipient phone (+254...)" }; root.addView(recipient)
+        recipient = EditText(this).apply { hint = "Recipients: +2547... (separate with commas or new lines)"; minLines = 2 }; root.addView(recipient)
         root.addView(Button(this).apply { text = "Choose contact"; setOnClickListener { contactPicker.launch(null) } })
         message = EditText(this).apply { hint = "Type your message"; minLines = 4 }; root.addView(message)
         root.addView(Button(this).apply { text = "Send SMS"; setOnClickListener { sendSms() } })
@@ -109,36 +109,51 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun sendSms() {
-        val to = recipient.text.toString().trim().replace(" ", "").replace("-", "")
+        val recipients = PhoneNumbers.parseList(recipient.text.toString())
         val body = message.text.toString().trim()
-        if (!to.matches(Regex("^\\+?[1-9][0-9]{7,14}$")) || body.isBlank()) { status.text = "Enter a valid international number and message."; return }
-        if (selectedSubscriptionId == null || !confirmSim.isChecked) { status.text = "Select the correct SIM and confirm it is +254707131010 before sending."; return }
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.SEND_SMS) != PackageManager.PERMISSION_GRANTED) { requestMissingPermissions(); return }
-        try {
-            val id = java.util.UUID.randomUUID().toString()
-            val sms = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                getSystemService(SmsManager::class.java).createForSubscriptionId(selectedSubscriptionId!!)
-            } else {
-                @Suppress("DEPRECATION")
-                SmsManager.getSmsManagerForSubscriptionId(selectedSubscriptionId!!)
+        if (recipients.isEmpty() || body.isBlank()) {
+            status.text = "Enter at least one valid recipient and a message."; return
+        }
+        if (selectedSubscriptionId == null || !confirmSim.isChecked) {
+            status.text = "Select the correct SIM and confirm it is +254707131010 before sending."; return
+        }
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.SEND_SMS) != PackageManager.PERMISSION_GRANTED) {
+            requestMissingPermissions(); return
+        }
+        val results = mutableListOf<String>()
+        recipients.forEach { to ->
+            try {
+                val id = java.util.UUID.randomUUID().toString()
+                val sms = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    getSystemService(SmsManager::class.java).createForSubscriptionId(selectedSubscriptionId!!)
+                } else {
+                    @Suppress("DEPRECATION")
+                    SmsManager.getSmsManagerForSubscriptionId(selectedSubscriptionId!!)
+                }
+                val parts = sms.divideMessage(body)
+                val sentParts = ArrayList<PendingIntent>()
+                val deliveredParts = ArrayList<PendingIntent>()
+                parts.forEachIndexed { index, _ ->
+                    val sentIntent = Intent(this, SmsResultReceiver::class.java).setAction(SmsResultReceiver.ACTION_SENT)
+                        .putExtra("record_id", id).putExtra("part_index", index).putExtra("part_count", parts.size)
+                    val deliveredIntent = Intent(this, SmsResultReceiver::class.java).setAction(SmsResultReceiver.ACTION_DELIVERED)
+                        .putExtra("record_id", id).putExtra("part_index", index).putExtra("part_count", parts.size)
+                    sentParts.add(PendingIntent.getBroadcast(this, id.hashCode() * 31 + index, sentIntent,
+                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
+                    deliveredParts.add(PendingIntent.getBroadcast(this, id.hashCode() * 31 + index + 100000, deliveredIntent,
+                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
+                }
+                SmsHistory.add(this, id, to, "SUBMITTED", "Submitted to Android telephony service", parts.size)
+                sms.sendMultipartTextMessage(to, null, parts, sentParts, deliveredParts)
+                results.add(to + ": submitted")
+            } catch (e: Exception) {
+                results.add(to + ": failed (" + (e.message ?: "SMS error") + ")")
             }
-            val parts = sms.divideMessage(body)
-            val sentParts = ArrayList<PendingIntent>()
-            val deliveredParts = ArrayList<PendingIntent>()
-            parts.forEachIndexed { index, _ ->
-                val sentIntent = Intent(this, SmsResultReceiver::class.java).setAction(SmsResultReceiver.ACTION_SENT)
-                    .putExtra("record_id", id).putExtra("part_index", index).putExtra("part_count", parts.size)
-                val deliveredIntent = Intent(this, SmsResultReceiver::class.java).setAction(SmsResultReceiver.ACTION_DELIVERED)
-                    .putExtra("record_id", id).putExtra("part_index", index).putExtra("part_count", parts.size)
-                sentParts.add(PendingIntent.getBroadcast(this, id.hashCode() * 31 + index, sentIntent,
-                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
-                deliveredParts.add(PendingIntent.getBroadcast(this, id.hashCode() * 31 + index + 100000, deliveredIntent,
-                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
-            }
-            SmsHistory.add(this, id, to, "SUBMITTED", "Submitted to Android telephony service", parts.size)
-            sms.sendMultipartTextMessage(to, null, parts, sentParts, deliveredParts)
-            status.text = "SMS submitted. Waiting for Android/carrier status; submission is not proof of delivery."
-        } catch (e: Exception) { status.text = "SMS submission failed: ${e.message ?: "unknown error"}" }
+        }
+        val submitted = results.count { it.endsWith("submitted") }
+        status.text = "Campaign submitted to " + submitted + " of " + recipients.size +
+            " unique recipients. Check recent results for carrier status.\n" +
+            results.take(8).joinToString("\n") + if (results.size > 8) "\n…and " + (results.size - 8) + " more." else ""
     }
 
     private fun showHistory() {
