@@ -42,7 +42,23 @@ class MainActivity : AppCompatActivity() {
  private var selectedSubscriptionId:Int?=null
  private val contactPicker=registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.PickContact()){u->if(u!=null)loadContactNumber(u)}
 
- override fun onCreate(savedInstanceState:Bundle?){super.onCreate(savedInstanceState);buildUi();refreshSims();requestMissingPermissions()}
+ override fun onCreate(savedInstanceState:Bundle?){super.onCreate(savedInstanceState);buildUi();refreshSims();requestMissingPermissions();handleRecoveryIntent(intent)}
+ override fun onNewIntent(intent:Intent){super.onNewIntent(intent);setIntent(intent);handleRecoveryIntent(intent)}
+ private fun handleRecoveryIntent(intent:Intent?){
+  val uri=intent?.data ?: return
+  if(uri.scheme!="ke.co.elimu.smsconnect"||uri.host!="auth"||uri.path!="/recovery")return
+  val token=uri.fragment.orEmpty().split("&").mapNotNull{part->val pair=part.split("=",limit=2);if(pair.size==2&&pair[0]=="access_token")java.net.URLDecoder.decode(pair[1],"UTF-8") else null}.firstOrNull()
+  if(token.isNullOrBlank()){status.text="Recovery link is invalid or expired. Request a new password-reset email.";return}
+  val input=EditText(this).apply{hint="New password (at least 10 characters)";inputType=android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD}
+  AlertDialog.Builder(this).setTitle("Reset administrator password").setMessage("Enter a new password for your account.").setView(input)
+   .setPositiveButton("Save password"){_,_->val next=input.text.toString()
+    if(next.length<10){status.text="Use at least 10 characters. Request a new link if this one expires.";return@setPositiveButton}
+    status.text="Updating password securely…"
+    lifecycleScope.launch{try{withContext(Dispatchers.IO){AdminAuth.updatePassword(token,next)};GatewayConfig.clear(this@MainActivity);status.text="Password changed. Sign in using your new password."}
+     catch(e:Exception){status.text=e.message?: "Password update failed. Request a new reset email."}}
+   }.setNegativeButton("Cancel",null).show()
+  intent.data=null
+ }
 
  private fun buildUi(){
   val root=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(32,32,32,32)}
@@ -95,7 +111,13 @@ class MainActivity : AppCompatActivity() {
   val email=EditText(this).apply{hint="Approved administrator email";inputType=android.text.InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS};box.addView(email)
   val password=EditText(this).apply{hint="Password";inputType=android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD};box.addView(password)
   AlertDialog.Builder(this).setTitle("ELIMU administrator sign in").setView(box)
-   .setPositiveButton("Sign in"){_,_->
+   .setNeutralButton("Forgot password?"){_,_->
+    val address=email.text.toString().trim()
+    if(!android.util.Patterns.EMAIL_ADDRESS.matcher(address).matches()){status.text="Enter your registered administrator email first.";return@setNeutralButton}
+    status.text="Requesting password-reset email…"
+    lifecycleScope.launch{try{withContext(Dispatchers.IO){AdminAuth.requestPasswordReset(address)};status.text="If the account exists, a reset link has been emailed. Open it on this Android phone to set a new password."}
+     catch(e:Exception){status.text=e.message?: "Password reset request failed."}}
+   }.setPositiveButton("Sign in"){_,_->
     val user=email.text.toString().trim();val pass=password.text.toString()
     status.text="Authenticating administrator and checking approval…"
     lifecycleScope.launch{
