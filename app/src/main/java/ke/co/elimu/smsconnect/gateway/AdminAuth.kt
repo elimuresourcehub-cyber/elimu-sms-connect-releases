@@ -23,6 +23,18 @@ object AdminAuth {
 
     data class Session(val accessToken: String, val refreshToken: String, val expiresAtMillis: Long)
 
+    fun requestPasswordReset(email: String) {
+        require(email.isNotBlank()) { "Enter your registered administrator email." }
+        val redirect = "ke.co.elimu.smsconnect://auth/recovery"
+        val url = "$SUPABASE_URL/auth/v1/recover?redirect_to=" + java.net.URLEncoder.encode(redirect, "UTF-8")
+        request(url, JSONObject().put("email", email.trim()).toString(), null)
+    }
+
+    fun updatePassword(recoveryAccessToken: String, newPassword: String) {
+        require(newPassword.length >= 10) { "Use at least 10 characters for your new password." }
+        requestPut("$SUPABASE_URL/auth/v1/user", JSONObject().put("password", newPassword).toString(), recoveryAccessToken)
+    }
+
     fun signIn(email: String, password: String): Session {
         require(email.isNotBlank() && password.isNotBlank()) { "Enter your administrator email and password." }
         val payload = JSONObject().put("email", email.trim()).put("password", password).toString()
@@ -93,6 +105,22 @@ object AdminAuth {
             if (!response.isSuccessful) {
                 val message = try { JSONObject(body).optString("message") } catch (_: Exception) { "" }
                 throw IOException(message.ifBlank { "Administrator authentication failed (HTTP ${response.code})." })
+            }
+            body
+        }
+    }
+
+    private fun requestPut(url: String, payload: String, accessToken: String): String {
+        val builder = Request.Builder().url(url)
+            .header("apikey", PUBLISHABLE_KEY)
+            .header("Authorization", "Bearer $accessToken")
+            .header("Accept", "application/json")
+            .put(payload.toRequestBody(jsonType))
+        return client.newCall(builder.build()).execute().use { response ->
+            val body = response.body?.string().orEmpty()
+            if (!response.isSuccessful) {
+                val message = try { JSONObject(body).optString("message") } catch (_: Exception) { "" }
+                throw IOException(message.ifBlank { "Password update failed (HTTP " + response.code + ")." })
             }
             body
         }
