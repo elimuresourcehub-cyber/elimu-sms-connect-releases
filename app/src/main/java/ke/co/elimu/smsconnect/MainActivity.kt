@@ -13,6 +13,7 @@ import android.telephony.SubscriptionInfo
 import android.telephony.SubscriptionManager
 import android.widget.*
 import androidx.appcompat.app.AppCompatActivity
+import androidx.appcompat.app.AlertDialog
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import org.json.JSONArray
