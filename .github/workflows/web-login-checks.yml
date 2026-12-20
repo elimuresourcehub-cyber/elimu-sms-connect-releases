@@ -1,0 +1,35 @@
+name: ELIMU SMS CONNECT web portal checks
+on:
+  push:
+    branches: [feature/android-source-foundation]
+    paths:
+      - "web-login/**"
+      - ".github/workflows/web-login-checks.yml"
+  pull_request:
+    branches: [feature/android-source-foundation]
+    paths:
+      - "web-login/**"
+      - ".github/workflows/web-login-checks.yml"
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check JavaScript syntax
+        run: node --check web-login/app.js
+      - name: Check required portal files and safe client configuration
+        shell: bash
+        run: |
+          test -s web-login/index.html
+          test -s web-login/app.js
+          test -s web-login/styles.css
+          test -s web-login/_headers
+          ! grep -R -nE 'service_role|SUPABASE_SERVICE_ROLE_KEY|AFRICASTALKING_API_KEY|AFRICASTALKING_USERNAME' web-login
+          grep -q 'sms_admin_list_devices' web-login/app.js
+          grep -q 'signInWithPassword' web-login/app.js
+          ! grep -q 'signUp' web-login/app.js
