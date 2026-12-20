@@ -57,7 +57,7 @@ class MainActivity : AppCompatActivity() {
     lifecycleScope.launch{try{withContext(Dispatchers.IO){AdminAuth.updatePassword(token,next)};GatewayConfig.clear(this@MainActivity);status.text="Password changed. Sign in using your new password."}
      catch(e:Exception){status.text=e.message?: "Password update failed. Request a new reset email."}}
    }.setNegativeButton("Cancel",null).show()
-  intent.data=null
+  intent?.data=null
  }
 
  private fun buildUi(){
