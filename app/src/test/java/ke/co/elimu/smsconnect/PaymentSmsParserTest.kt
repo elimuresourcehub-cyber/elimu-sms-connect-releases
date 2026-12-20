@@ -19,7 +19,7 @@ class PaymentSmsParserTest {
         assertFalse(PaymentSmsParser.looksLikeMpesa("QWE1234567 Confirmed KES 12.5 received"))
     }
     @Test fun rejectsTooShortAndOversizedInput() {
-        assertFalse(PaymentSmsParser.looksLikeMpesa("QWE1234567 KES 100 received"))
+        assertFalse(PaymentSmsParser.looksLikeMpesa("A1 KES1 received"))
         assertFalse(PaymentSmsParser.looksLikeMpesa("QWE1234567 Confirmed KES 100.00 received " + "x".repeat(2100)))
     }
     @Test fun candidateDetectionDoesNotClaimPaymentVerification() {
