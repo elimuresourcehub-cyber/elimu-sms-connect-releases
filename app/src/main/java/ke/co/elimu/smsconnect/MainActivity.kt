@@ -158,7 +158,16 @@ class MainActivity : AppCompatActivity() {
 
     private fun showHistory() {
         val records = SmsHistory.read(this)
-        val lines = (0 until records.length()).map { i -> records.getJSONObject(i).let { "${it.optString("recipient")} — ${it.optString("status")} — ${it.optString("detail")}" } }
+        val lines = (0 until records.length()).map { i ->
+            records.getJSONObject(i).let { record ->
+                val sent = record.optJSONArray("sent_parts")
+                val delivered = record.optJSONArray("delivered_parts")
+                val sentOk = if (sent == null) 0 else (0 until sent.length()).count { sent.opt(it) == true }
+                val deliveredOk = if (delivered == null) 0 else (0 until delivered.length()).count { delivered.opt(it) == true }
+                val total = record.optInt("part_count", 1)
+                "${record.optString("recipient")} — ${record.optString("status")} — sent parts $sentOk/$total, delivered confirmations $deliveredOk/$total — ${record.optString("detail")}"
+            }
+        }
         AlertDialog.Builder(this).setTitle("Recent SMS results").setMessage(if (lines.isEmpty()) "No messages yet." else lines.takeLast(30).reversed().joinToString("\n"))
             .setPositiveButton("Close", null).show()
     }
