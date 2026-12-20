@@ -33,6 +33,8 @@ import java.util.UUID
 
 class MainActivity : AppCompatActivity() {
  private lateinit var status:TextView
+ private lateinit var accountIdentity:TextView
+ private lateinit var consentConfirmed:CheckBox
  private lateinit var recipient:EditText
  private lateinit var message:EditText
  private lateinit var simSpinner:Spinner
@@ -44,14 +46,16 @@ class MainActivity : AppCompatActivity() {
 
  override fun onCreate(savedInstanceState:Bundle?){super.onCreate(savedInstanceState);buildUi();refreshSims();requestMissingPermissions();restoreExistingSession();handleRecoveryIntent(intent)}
  override fun onNewIntent(intent:Intent){super.onNewIntent(intent);setIntent(intent);handleRecoveryIntent(intent)}
+ private fun setAccountIdentity(email:String?){ accountIdentity.text=if(email.isNullOrBlank()) "Not signed in" else "Signed in account: $email" }
  private fun restoreExistingSession(){
   val prefs=getSharedPreferences("elimu_session_display",MODE_PRIVATE)
   val email=prefs.getString("signed_in_email",null)
-  if(email.isNullOrBlank())return
+  if(email.isNullOrBlank()){setAccountIdentity(null);return}
+  setAccountIdentity("Checking session for $email…")
   status.text="Checking saved administrator session…"
   lifecycleScope.launch{val valid=withContext(Dispatchers.IO){AdminAuth.restore(this@MainActivity)}
-   if(valid)status.text="Signed in as $email. Owner/approved-administrator access verified."
-   else {prefs.edit().remove("signed_in_email").apply();status.text="Your administrator session expired or approval changed. Please sign in again."}
+   if(valid){setAccountIdentity(email);status.text="Signed in as $email. Owner/approved-administrator access verified."}
+   else {prefs.edit().remove("signed_in_email").apply();setAccountIdentity(null);status.text="Your administrator session expired or approval changed. Please sign in again."}
   }
  }
  private fun handleRecoveryIntent(intent:Intent?){
@@ -68,6 +72,7 @@ class MainActivity : AppCompatActivity() {
       val resetEmail=prefs.getString("recovery_email",null) ?: prefs.getString("signed_in_email",null)
       prefs.edit().remove("signed_in_email").remove("recovery_email").apply()
       GatewayConfig.clear(this@MainActivity)
+      setAccountIdentity(null)
       status.text=if(resetEmail.isNullOrBlank()) "Password changed successfully. Please sign in using your new password."
        else "Password changed successfully for $resetEmail. Please sign in using your new password."}
      catch(e:Exception){status.text=e.message?: "Password update failed. Request a new reset email."}}
@@ -78,15 +83,17 @@ class MainActivity : AppCompatActivity() {
  private fun buildUi(){
   val root=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(32,32,32,32)}
   root.addView(TextView(this).apply{text="ELIMU SMS CONNECT";textSize=24f})
+  accountIdentity=TextView(this).apply{text="Not signed in";textSize=16f};root.addView(accountIdentity)
   status=TextView(this).apply{text="SIM SMS uses the selected SIM. Internet gateway uses its own sender identity."};root.addView(status)
   channel=Spinner(this).also{it.adapter=ArrayAdapter(this,android.R.layout.simple_spinner_dropdown_item,listOf("SIM SMS — designated number","Internet gateway — sender may differ"));root.addView(it)}
   simSpinner=Spinner(this);root.addView(simSpinner)
   confirmSim=CheckBox(this).apply{text="I have physically confirmed this SIM is +254707131010"};root.addView(confirmSim)
+  consentConfirmed=CheckBox(this).apply{text="I confirm every recipient has agreed to receive this message and I am authorized to contact them."};root.addView(consentConfirmed)
   recipient=EditText(this).apply{hint="Recipients: +254... separate with commas/new lines";minLines=2};root.addView(recipient)
   root.addView(Button(this).apply{text="Choose contact";setOnClickListener{contactPicker.launch(null)}})
   message=EditText(this).apply{hint="Type your message";minLines=4};root.addView(message)
   root.addView(Button(this).apply{text="Administrator sign in";setOnClickListener{configureGateway()}})
-  root.addView(Button(this).apply{text="Sign out";setOnClickListener{GatewayConfig.clear(this@MainActivity);getSharedPreferences("elimu_session_display",MODE_PRIVATE).edit().remove("signed_in_email").apply();status.text="Signed out. Sending is disabled until an administrator signs in again."}})
+  root.addView(Button(this).apply{text="Sign out";setOnClickListener{GatewayConfig.clear(this@MainActivity);getSharedPreferences("elimu_session_display",MODE_PRIVATE).edit().remove("signed_in_email").apply();setAccountIdentity(null);status.text="Signed out. Sending is disabled until an administrator signs in again."}})
   root.addView(Button(this).apply{text="Send";setOnClickListener{sendCampaign()}})
   root.addView(Button(this).apply{text="Refresh SIMs";setOnClickListener{refreshSims()}})
   root.addView(Button(this).apply{text="Recent message history";setOnClickListener{showHistory()}})
@@ -141,12 +148,14 @@ class MainActivity : AppCompatActivity() {
       val session=withContext(Dispatchers.IO){AdminAuth.signIn(user,pass)}
       withContext(Dispatchers.IO){GatewayConfig.saveSession(this@MainActivity,GATEWAY_ENDPOINT,session.accessToken,session.refreshToken,session.expiresAtMillis)}
       getSharedPreferences("elimu_session_display",MODE_PRIVATE).edit().putString("signed_in_email",user).apply()
+      setAccountIdentity(user)
       status.text="Signed in as $user. Owner/approved-administrator access verified."
-     }catch(e:Exception){GatewayConfig.clear(this@MainActivity);getSharedPreferences("elimu_session_display",MODE_PRIVATE).edit().remove("signed_in_email").apply();status.text=e.message?: "Administrator sign-in failed."}
+     }catch(e:Exception){GatewayConfig.clear(this@MainActivity);getSharedPreferences("elimu_session_display",MODE_PRIVATE).edit().remove("signed_in_email").apply();setAccountIdentity(null);status.text=e.message?: "Administrator sign-in failed."}
     }
    }.setNegativeButton("Cancel",null).show()
  }
  private fun sendCampaign(){
+  if(!consentConfirmed.isChecked){status.text="Sending is blocked until you confirm that every recipient consented to receive this message.";return}
   if(try{GatewayConfig.read(this)==null}catch(e:Exception){true}){status.text="Administrator sign-in is required. Sending is blocked.";configureGateway();return}
   val recipients=PhoneNumbers.parseList(recipient.text.toString());val body=message.text.toString().trim()
   if(recipients.isEmpty()||body.isBlank()){status.text="Enter valid recipients and a message.";return}
