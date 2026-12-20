@@ -137,7 +137,7 @@ class MainActivity : AppCompatActivity() {
                 deliveredParts.add(PendingIntent.getBroadcast(this, id.hashCode() * 31 + index + 100000, deliveredIntent,
                     PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
             }
-            SmsHistory.add(this, id, to, "SUBMITTED", "Submitted to Android telephony service")
+            SmsHistory.add(this, id, to, "SUBMITTED", "Submitted to Android telephony service", parts.size)
             sms.sendMultipartTextMessage(to, null, parts, sentParts, deliveredParts)
             status.text = "SMS submitted. Waiting for Android/carrier status; submission is not proof of delivery."
         } catch (e: Exception) { status.text = "SMS submission failed: ${e.message ?: "unknown error"}" }
@@ -154,14 +154,47 @@ class MainActivity : AppCompatActivity() {
 object SmsHistory {
     private const val KEY = "records"
     fun read(c: Context) = JSONArray(c.getSharedPreferences("sms_history", Context.MODE_PRIVATE).getString(KEY, "[]"))
-    fun add(c: Context, id: String, to: String, status: String, detail: String) {
-        val a = read(c); a.put(JSONObject().put("id", id).put("recipient", to).put("status", status).put("detail", detail).put("at", System.currentTimeMillis()))
+
+    fun add(c: Context, id: String, to: String, status: String, detail: String, partCount: Int) {
+        val a = read(c)
+        val sent = JSONArray()
+        val delivered = JSONArray()
+        repeat(partCount) { sent.put(JSONObject.NULL); delivered.put(JSONObject.NULL) }
+        a.put(JSONObject().put("id", id).put("recipient", to).put("status", status)
+            .put("detail", detail).put("part_count", partCount)
+            .put("sent_parts", sent).put("delivered_parts", delivered)
+            .put("at", System.currentTimeMillis()))
         while (a.length() > 200) a.remove(0)
         c.getSharedPreferences("sms_history", Context.MODE_PRIVATE).edit().putString(KEY, a.toString()).apply()
     }
-    fun update(c: Context, id: String, status: String, detail: String) {
+
+    fun updatePart(c: Context, id: String, index: Int, count: Int, delivery: Boolean, success: Boolean, code: Int) {
         val a = read(c)
-        for (i in 0 until a.length()) { val o = a.getJSONObject(i); if (o.optString("id") == id) { o.put("status", status); o.put("detail", detail) } }
+        for (i in 0 until a.length()) {
+            val record = a.getJSONObject(i)
+            if (record.optString("id") != id) continue
+            if (count !in 1..100 || index !in 0 until count || record.optInt("part_count") != count) return
+            val field = if (delivery) "delivered_parts" else "sent_parts"
+            val parts = record.optJSONArray(field) ?: return
+            parts.put(index, success)
+            record.put(field, parts)
+            val successes = (0 until count).count { parts.opt(it) == true }
+            val failures = (0 until count).count { parts.opt(it) == false }
+            if (delivery) {
+                if (successes == count) {
+                    record.put("status", "DELIVERED").put("detail", "All parts reported delivered by the carrier.")
+                } else if (failures > 0) {
+                    record.put("status", "DELIVERY_UNCONFIRMED").put("detail", "One or more parts were not confirmed delivered.")
+                }
+            } else {
+                if (failures > 0) {
+                    record.put("status", "SEND_FAILED").put("detail", "One or more parts failed. Android result code: $code")
+                } else if (successes == count) {
+                    record.put("status", "SENT_TO_NETWORK").put("detail", "All parts accepted by Android telephony; delivery is not guaranteed.")
+                }
+            }
+            break
+        }
         c.getSharedPreferences("sms_history", Context.MODE_PRIVATE).edit().putString(KEY, a.toString()).apply()
     }
 }
@@ -169,12 +202,19 @@ object SmsHistory {
 class SmsResultReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val id = intent.getStringExtra("record_id") ?: return
-        val status = when (intent.action) {
-            ACTION_SENT -> if (resultCode == android.app.Activity.RESULT_OK) "SENT_TO_NETWORK" else "SEND_FAILED"
-            ACTION_DELIVERED -> if (resultCode == android.app.Activity.RESULT_OK) "DELIVERED" else "DELIVERY_UNCONFIRMED"
+        val delivery = when (intent.action) {
+            ACTION_SENT -> false
+            ACTION_DELIVERED -> true
             else -> return
         }
-        SmsHistory.update(context, id, status, "Android result code: $resultCode")
+        SmsHistory.updatePart(
+            context, id,
+            intent.getIntExtra("part_index", -1),
+            intent.getIntExtra("part_count", 1),
+            delivery,
+            resultCode == android.app.Activity.RESULT_OK,
+            resultCode
+        )
     }
     companion object { const val ACTION_SENT = "ke.co.elimu.smsconnect.SMS_SENT"; const val ACTION_DELIVERED = "ke.co.elimu.smsconnect.SMS_DELIVERED" }
 }
