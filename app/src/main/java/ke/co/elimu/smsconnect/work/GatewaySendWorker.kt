@@ -4,6 +4,7 @@ import androidx.work.*
 import ke.co.elimu.smsconnect.data.SmsDatabase
 import ke.co.elimu.smsconnect.gateway.InternetGateway
 import ke.co.elimu.smsconnect.gateway.GatewayConfig
+import ke.co.elimu.smsconnect.gateway.AdminAuth
 import ke.co.elimu.smsconnect.security.BodyCipher
 import java.io.IOException
 import org.json.JSONObject
@@ -16,12 +17,13 @@ class GatewaySendWorker(context:Context,params:WorkerParameters):CoroutineWorker
   if(record.channel!=CHANNEL_INTERNET)return Result.failure()
   if(record.status in setOf("PROVIDER_ACCEPTED","DELIVERED","GATEWAY_UNKNOWN"))return Result.success()
   val config=try{GatewayConfig.read(applicationContext)}catch(e:Exception){null}
-  if(config==null){dao.setStatus(id,"WAITING_FOR_GATEWAY_CONFIG",System.currentTimeMillis(),"Gateway configuration missing or unavailable.");return Result.failure()}
+  val freshToken=AdminAuth.freshAccessToken(applicationContext)
+  if(config==null||freshToken==null){dao.setStatus(id,"GATEWAY_AUTH_REQUIRED",System.currentTimeMillis(),"Approved administrator session missing or expired.");return Result.failure()}
   dao.incrementAttempt(id,System.currentTimeMillis())
   dao.setStatus(id,"GATEWAY_SENDING",System.currentTimeMillis(),null)
   return try{
    val body=BodyCipher.decrypt(record.encryptedBody,record.bodyIv)
-   val response=InternetGateway(config.endpoint,config.token).send(id,record.recipient,body)
+   val response=InternetGateway(config.endpoint,freshToken).send(id,record.recipient,body)
    when(response.statusCode){
     200->{dao.setStatus(id,"PROVIDER_ACCEPTED",System.currentTimeMillis(),null);Result.success()}
     202->{dao.setStatus(id,"GATEWAY_UNKNOWN",System.currentTimeMillis(),"Provider response uncertain; not automatically resent.");Result.success()}
