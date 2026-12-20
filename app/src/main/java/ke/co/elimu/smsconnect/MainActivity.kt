@@ -89,8 +89,8 @@ class MainActivity : AppCompatActivity() {
  }
  private fun configureGateway(){
   val box=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(24,8,24,8)}
-  val endpoint=EditText(this).apply{hint="HTTPS gateway endpoint"};box.addView(endpoint)
-  val token=EditText(this).apply{hint="Bearer token";inputType=android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD};box.addView(token)
+  val endpoint=EditText(this).apply{hint="HTTPS gateway endpoint";setText(GATEWAY_ENDPOINT)};box.addView(endpoint)
+  val token=EditText(this).apply{hint="ELIMU admin Supabase access token";inputType=android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD};box.addView(token)
   AlertDialog.Builder(this).setTitle("Internet gateway configuration").setView(box)
    .setPositiveButton("Save"){_,_->try{GatewayConfig.save(this,endpoint.text.toString().trim(),token.text.toString());status.text="Gateway credentials encrypted and saved on this device."}catch(e:Exception){status.text=e.message?:"Invalid gateway configuration."}}
    .setNegativeButton("Cancel",null).show()
@@ -143,7 +143,7 @@ class MainActivity : AppCompatActivity() {
     .setPositiveButton("Close",null).show()
   }
  }
- companion object{private const val JSONObjectNull="null"}
+ companion object{private const val JSONObjectNull="null";private const val GATEWAY_ENDPOINT="https://lrdpkvfkfbggpoivuujz.supabase.co/functions/v1/elimu-internet-sms-gateway"}
 }
 
 class SmsResultReceiver:BroadcastReceiver(){
