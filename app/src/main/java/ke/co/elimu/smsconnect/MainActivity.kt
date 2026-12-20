@@ -21,6 +21,7 @@ import androidx.work.WorkManager
 import ke.co.elimu.smsconnect.data.SmsDatabase
 import ke.co.elimu.smsconnect.data.SmsRecord
 import ke.co.elimu.smsconnect.gateway.GatewayConfig
+import ke.co.elimu.smsconnect.gateway.AdminAuth
 import ke.co.elimu.smsconnect.work.GatewayQueue
 import ke.co.elimu.smsconnect.security.BodyCipher
 import kotlinx.coroutines.Dispatchers
@@ -52,7 +53,8 @@ class MainActivity : AppCompatActivity() {
   recipient=EditText(this).apply{hint="Recipients: +254... separate with commas/new lines";minLines=2};root.addView(recipient)
   root.addView(Button(this).apply{text="Choose contact";setOnClickListener{contactPicker.launch(null)}})
   message=EditText(this).apply{hint="Type your message";minLines=4};root.addView(message)
-  root.addView(Button(this).apply{text="Configure internet gateway";setOnClickListener{configureGateway()}})
+  root.addView(Button(this).apply{text="Administrator sign in";setOnClickListener{configureGateway()}})
+  root.addView(Button(this).apply{text="Sign out";setOnClickListener{GatewayConfig.clear(this@MainActivity);status.text="Signed out. Sending is disabled until an administrator signs in again."}})
   root.addView(Button(this).apply{text="Send";setOnClickListener{sendCampaign()}})
   root.addView(Button(this).apply{text="Refresh SIMs";setOnClickListener{refreshSims()}})
   root.addView(Button(this).apply{text="Recent message history";setOnClickListener{showHistory()}})
@@ -89,13 +91,24 @@ class MainActivity : AppCompatActivity() {
  }
  private fun configureGateway(){
   val box=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(24,8,24,8)}
-  val endpoint=EditText(this).apply{hint="HTTPS gateway endpoint";setText(GATEWAY_ENDPOINT)};box.addView(endpoint)
-  val token=EditText(this).apply{hint="ELIMU admin Supabase access token";inputType=android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD};box.addView(token)
-  AlertDialog.Builder(this).setTitle("Internet gateway configuration").setView(box)
-   .setPositiveButton("Save"){_,_->try{GatewayConfig.save(this,endpoint.text.toString().trim(),token.text.toString());status.text="Gateway credentials encrypted and saved on this device."}catch(e:Exception){status.text=e.message?:"Invalid gateway configuration."}}
-   .setNegativeButton("Cancel",null).show()
+  val email=EditText(this).apply{hint="Approved administrator email";inputType=android.text.InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS};box.addView(email)
+  val password=EditText(this).apply{hint="Password";inputType=android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD};box.addView(password)
+  AlertDialog.Builder(this).setTitle("ELIMU administrator sign in").setView(box)
+   .setPositiveButton("Sign in"){_,_->
+    val user=email.text.toString().trim();val pass=password.text.toString()
+    status.text="Authenticating administrator and checking approval…"
+    lifecycleScope.launch{
+     try{
+      val session=withContext(Dispatchers.IO){AdminAuth.signIn(user,pass)}
+      withContext(Dispatchers.IO){GatewayConfig.saveSession(this@MainActivity,GATEWAY_ENDPOINT,session.accessToken,session.refreshToken,session.expiresAtMillis)}
+      status.text="Signed in. Server confirmed owner/approved-administrator access."
+     }catch(e:Exception){GatewayConfig.clear(this@MainActivity);status.text=e.message?: "Administrator sign-in failed."}
+    }
+   }.setNegativeButton("Cancel",null).show()
  }
  private fun sendCampaign(){
+  val adminToken=AdminAuth.freshAccessToken(this)
+  if(adminToken==null){status.text="Administrator sign-in is required. Sending is blocked.";configureGateway();return}
   val recipients=PhoneNumbers.parseList(recipient.text.toString());val body=message.text.toString().trim()
   if(recipients.isEmpty()||body.isBlank()){status.text="Enter valid recipients and a message.";return}
   val internet=channel.selectedItemPosition==1
