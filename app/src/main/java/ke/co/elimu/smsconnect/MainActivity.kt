@@ -108,8 +108,7 @@ class MainActivity : AppCompatActivity() {
    }.setNegativeButton("Cancel",null).show()
  }
  private fun sendCampaign(){
-  val adminToken=AdminAuth.freshAccessToken(this)
-  if(adminToken==null){status.text="Administrator sign-in is required. Sending is blocked.";configureGateway();return}
+  if(try{GatewayConfig.read(this)==null}catch(e:Exception){true}){status.text="Administrator sign-in is required. Sending is blocked.";configureGateway();return}
   val recipients=PhoneNumbers.parseList(recipient.text.toString());val body=message.text.toString().trim()
   if(recipients.isEmpty()||body.isBlank()){status.text="Enter valid recipients and a message.";return}
   val internet=channel.selectedItemPosition==1
@@ -118,6 +117,8 @@ class MainActivity : AppCompatActivity() {
   if(internet&&try{GatewayConfig.read(this)==null}catch(e:Exception){true}){status.text="Configure a valid HTTPS gateway first.";return}
   status.text="Saving campaign records…"
   lifecycleScope.launch{
+   val adminToken=withContext(Dispatchers.IO){AdminAuth.freshAccessToken(this@MainActivity)}
+   if(adminToken==null){status.text="Administrator session expired or is no longer approved. Sign in again.";configureGateway();return@launch}
    var submitted=0
    for(to in recipients){
     val id=UUID.randomUUID().toString()
